@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shifting Grid Motion</title>
+  <meta name="brik:tool-uuid" content="0e941c43-4fa4-4162-950d-744c70cbfc60">
+  <meta name="brik:export-id" content="dcbd8a35-0aa6-47b0-8fec-83bd478eb903">
+  <script>(function(){if(navigator.doNotTrack==='1'||navigator.doNotTrack==='yes')return;try{var c=(function(){var n=function(u){try{var x=new URL(u);return x.protocol+'//'+x.hostname.replace(/^www\./,'')+(x.port?':'+x.port:'')}catch(e){return''}};if(self===window.top)return{u:location.href,h:n(location.href),f:'',s:'direct'};var a=[];try{a=Array.prototype.slice.call(location.ancestorOrigins||[])}catch(e){}var r=document.referrer||'';var t=a.length?n(a[a.length-1]):n(r);if(!a.length&&t){try{if(/(^|\.)(filesusr|wixstatic|parastorage|googleusercontent)\.com$/.test(new URL(t).hostname))return{u:'',h:'',f:r,s:'unknown'}}catch(e){}}var e2='';try{var q=new URL(r);if(n(r)===t&&(q.pathname!=='/'||q.search))e2=r}catch(e){}return{u:e2,h:t,f:n(location.href)!==t?location.href:'',s:e2?'direct':(t?(a.length?'ancestor':'referrer'):'unknown')}})();var b='https://frog.wix.com/brik?src=207&evid=57&export_id='+encodeURIComponent('dcbd8a35-0aa6-47b0-8fec-83bd478eb903')+'&tool_id='+encodeURIComponent('6afa5ea1417b446ed7d09cf4')+(c.u?'&page_url='+encodeURIComponent(c.u):'')+(c.h?'&page_host='+encodeURIComponent(c.h):'')+'&source=beacon&_='+Date.now();fetch(b,{credentials:'omit',keepalive:!0}).catch(function(){});var p=JSON.stringify({api_key:'phc_ApQuUzthC9YPBTcn2V6vGB2hGb4TSNHHz3xzgtPZfhwL',event:'export_sighted',distinct_id:'dcbd8a35-0aa6-47b0-8fec-83bd478eb903',properties:{export_id:'dcbd8a35-0aa6-47b0-8fec-83bd478eb903',tool_id:'6afa5ea1417b446ed7d09cf4',tool_uuid:'0e941c43-4fa4-4162-950d-744c70cbfc60',page_url:c.u||null,page_host:c.h||null,frame_url:c.f||null,url_resolution:c.s,source:'beacon'}});fetch('https://eu.i.posthog.com/i/v0/e/',{method:'POST',credentials:'omit',keepalive:!0,body:p}).catch(function(){});}catch(e){}})();</script>
+  
+  
+  <style>
+
+
+
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .tool-canvas-area {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    canvas { display: block; background: transparent; }
+
+  </style>
+</head>
+<body>
+  <div class="tool-canvas-area">
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <script>
+
+    // Mobile perf: cap devicePixelRatio so canvases allocate fewer pixels.
+    (function() {
+      var _isMobile = window.innerWidth <= 768;
+      if (_isMobile) {
+        var _nativeDPR = window.devicePixelRatio || 1;
+        var _cappedDPR = Math.min(1.5, _nativeDPR);
+        Object.defineProperty(window, 'devicePixelRatio', { get: function() { return _cappedDPR; } });
+      }
+    })();
+
+    window.CanvasRuntimeAPI = (function() {
+      var _exportMode = 'auto';
+      var _exportWidth = 0;
+      var _exportHeight = 0;
+      var _bgState = { mode: 'none', color: '#ffffff', imageEl: null, imageDataURL: null, fit: 'cover' };
+
+
+
+      var _canvas = document.getElementById('canvas');
+      var _area = _canvas ? _canvas.parentElement : document.querySelector('.tool-canvas-area');
+      var _resizeRAF = null;
+
+      function _detectCanvas() {
+        var r = window.renderer || window.threeRenderer;
+        if (r && r.domElement) {
+          _canvas = r.domElement;
+          _area = _canvas.parentElement;
+          return;
+        }
+        var area = document.querySelector('.tool-canvas-area');
+        if (area) {
+          var canvases = area.querySelectorAll('canvas');
+          var visible = [];
+          for (var j = 0; j < canvases.length; j++) {
+            if (canvases[j].style.display !== 'none') visible.push(canvases[j]);
+          }
+          if (visible.length >= 1) {
+            var largest = visible[0];
+            for (var i = 1; i < visible.length; i++) {
+              if (visible[i].width * visible[i].height > largest.width * largest.height) {
+                largest = visible[i];
+              }
+            }
+            _canvas = largest;
+            _area = _canvas.parentElement;
+          }
+        }
+      }
+
+
+
+
+      var _bgPainted = null;
+      function _applyBgCSS() {
+        _detectCanvas();
+        // Pure-DOM tools (and ones that opt out of canvas-managed background, e.g. Three.js
+        // scenes) have no canvas for _detectCanvas to find — paint the tool's host wrapper
+        // instead so the Background control isn't a silent no-op.
+        var target = _canvas || _area;
+        if (!target) return;
+        // Only ever undo our own paint: the wrapper may carry a background the tool set itself,
+        // so None (or a switch to the canvas) clears what the runtime wrote and nothing else.
+        if (_bgPainted && (_bgPainted !== target || _bgState.mode === 'none')) {
+          _bgPainted.style.background = '';
+          _bgPainted.style.backgroundImage = '';
+          _bgPainted = null;
+        }
+        if (_bgState.mode === 'none') {
+          // The canvas itself keeps its long-standing reset; the wrapper fallback is left alone.
+          if (target === _canvas) target.style.background = '';
+          return;
+        }
+        _bgPainted = target;
+        if (_bgState.mode === 'solid') {
+          target.style.background = _bgState.color;
+        } else if (_bgState.mode === 'image') {
+          if (_bgState.imageDataURL) {
+            var fitCss = _bgState.fit === 'fill' ? '100% 100%' : _bgState.fit;
+            target.style.backgroundColor = _bgState.color;
+            target.style.backgroundImage = 'url("' + _bgState.imageDataURL + '")';
+            target.style.backgroundSize = fitCss;
+            target.style.backgroundPosition = 'center';
+            target.style.backgroundRepeat = 'no-repeat';
+          } else {
+            target.style.backgroundImage = '';
+            target.style.backgroundColor = _bgState.color;
+          }
+        }
+      }
+
+      function setBackground(state) {
+        state = state || {};
+        _bgState.mode = state.mode || 'none';
+        _bgState.color = state.color || '#ffffff';
+        _bgState.fit = state.fit || 'cover';
+        if (state.image && state.image !== _bgState.imageDataURL) {
+          _bgState.imageDataURL = state.image;
+          _bgState.imageEl = null;
+          _applyBgCSS();
+          var img = new Image();
+          img.onload = function() {
+            if (_bgState.imageDataURL !== state.image) return;
+            _bgState.imageEl = img;
+          };
+          img.src = state.image;
+        } else if (!state.image) {
+          _bgState.imageEl = null;
+          _bgState.imageDataURL = null;
+        }
+        _applyBgCSS();
+      }
+
+      function getBackground() {
+        return { mode: _bgState.mode, color: _bgState.color, fit: _bgState.fit };
+      }
+
+      function setCanvas(el) {
+        _canvas = el;
+        _area = el ? el.parentElement : document.querySelector('.tool-canvas-area');
+        if (_bgState.mode !== 'none') _applyBgCSS();
+      }
+
+      function setExportDimensions(w, h) {
+        _detectCanvas();
+        _exportMode = 'fixed';
+        _exportWidth = Math.max(1, Math.round(w || 1));
+        _exportHeight = Math.max(1, Math.round(h || 1));
+        if (_canvas) {
+          _canvas.width = _exportWidth;
+          _canvas.height = _exportHeight;
+        }
+        if (window.p5 && typeof window.resizeCanvas === 'function') window.resizeCanvas(_exportWidth, _exportHeight);
+        if (window.renderer && window.renderer.setSize) window.renderer.setSize(_exportWidth, _exportHeight, false);
+        if (window.hydra && window.hydra.setResolution) window.hydra.setResolution(_exportWidth, _exportHeight);
+        window.dispatchEvent(new Event('resize'));
+      }
+
+      function fitToArea() {}
+
+      function getExportDimensions() {
+        if (_exportMode === 'fixed') return { width: _exportWidth, height: _exportHeight, mode: 'fixed' };
+        _detectCanvas();
+        var __cw = _canvas ? _canvas.width : 0;
+        var __ch = _canvas ? _canvas.height : 0;
+        // A canvas still at the HTML default (300x150), or at zero, has never been
+        // sized, so it is not evidence of the export size. Answering from it is
+        // CIRCULAR: a tool that appends its own canvas and then asks is handed its
+        // own default straight back and sizes itself to that. That is how a
+        // 4096x1554 render came out as 300x150 of content on a blank frame -
+        // _detectCanvas skips display:none, so the correctly-sized canvas the tool
+        // had just hidden was passed over in favour of the tool's unsized one.
+        //
+        // The question is "how big is the export", so measure the surface the frame
+        // is captured from, not whichever canvas happens to be findable.
+        if (__cw && __ch && !(__cw === 300 && __ch === 150)) {
+          return { width: __cw, height: __ch, mode: 'auto' };
+        }
+        var __area = _area || document.querySelector('.tool-canvas-area');
+        var __aw = __area ? __area.clientWidth : 0;
+        var __ah = __area ? __area.clientHeight : 0;
+        if (!__aw || !__ah) { __aw = window.innerWidth; __ah = window.innerHeight; }
+        return { width: __aw, height: __ah, mode: 'auto' };
+      }
+
+      function isFixedExportMode() { return _exportMode === 'fixed'; }
+
+      function _onAreaResize() {
+        var r = window.renderer || window.threeRenderer;
+        if (!r || !r.setSize) return;
+        if (_resizeRAF) cancelAnimationFrame(_resizeRAF);
+        _resizeRAF = requestAnimationFrame(function() {
+          _detectCanvas();
+          if (!_area) return;
+          var w = _area.clientWidth;
+          var h = _area.clientHeight;
+          if (w <= 0 || h <= 0) return;
+          r.setSize(w, h);
+          window.dispatchEvent(new Event('resize'));
+        });
+      }
+      if (typeof ResizeObserver !== 'undefined' && _area) {
+        new ResizeObserver(_onAreaResize).observe(_area);
+      }
+      window.addEventListener('resize', _onAreaResize);
+
+      setTimeout(function() {
+        _detectCanvas();
+        if (_bgState.mode !== 'none') _applyBgCSS();
+      }, 500);
+
+      function getMousePos(event) {
+        _detectCanvas();
+        if (!_canvas) return { x: 0, y: 0 };
+        var rect = _canvas.getBoundingClientRect();
+        var scaleX = _canvas.width / rect.width;
+        var scaleY = _canvas.height / rect.height;
+        var touch = event.touches && event.touches[0]
+          ? event.touches[0]
+          : event.changedTouches && event.changedTouches[0]
+          ? event.changedTouches[0]
+          : null;
+        var clientX = touch ? touch.clientX : event.clientX;
+        var clientY = touch ? touch.clientY : event.clientY;
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY
+        };
+      }
+
+      function drawImage(ctx, img, x, y, w, h, fit) {
+        if (!img || !img.width || !img.height) return;
+        fit = fit || 'cover';
+        var ar = img.width / img.height;
+        var car = w / h;
+        var sx = 0, sy = 0, sw = img.width, sh = img.height;
+        var dx = x, dy = y, dw = w, dh = h;
+
+        if (fit === 'cover') {
+          if (ar > car) { sw = img.height * car; sx = (img.width - sw) / 2; }
+          else { sh = img.width / car; sy = (img.height - sh) / 2; }
+        } else if (fit === 'contain') {
+          if (ar > car) { dh = w / ar; dy = y + (h - dh) / 2; }
+          else { dw = h * ar; dx = x + (w - dw) / 2; }
+        }
+
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+      }
+
+      return {
+        setCanvas: setCanvas,
+        setBackground: setBackground,
+        getBackground: getBackground,
+        setExportDimensions: setExportDimensions,
+        fitToArea: fitToArea,
+        getExportDimensions: getExportDimensions,
+        isFixedExportMode: isFixedExportMode,
+
+
+        getMousePos: getMousePos,
+        drawImage: drawImage
+      };
+    })();
+
+    window.BrikCanvas = window.CanvasRuntimeAPI;
+    window.BrikControls = window.ControlsAPI;
+
+    (function() {
+      var srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      if (srcDesc && srcDesc.set) {
+        Object.defineProperty(HTMLImageElement.prototype, 'src', {
+          get: srcDesc.get,
+          set: function(val) {
+            if (val && typeof val === 'string' && !val.startsWith('data:') && !this.crossOrigin) {
+              this.crossOrigin = 'anonymous';
+            }
+            srcDesc.set.call(this, val);
+          },
+          configurable: true,
+          enumerable: true
+        });
+      }
+    })();
+
+    window.loadImage = function(src, callback) {
+      var img = new Image();
+      if (src && typeof src === 'string' && !src.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = function() { if (callback) callback(img); };
+      img.onerror = function() { console.error('Failed to load image:', src); };
+      img.src = src;
+      return img;
+    };
+  
+  </script>
+  <script>
+    var canvas = document.getElementById('canvas');
+    var ctx = canvas.getContext('2d');
+    var __ctArea = canvas.parentElement;
+
+    // See the Hydra branch above for why this needs a ResizeObserver, not
+    // just an initial call: the area can still measure 0x0 right now. Same
+    // reason __maxDim is read fresh here instead of cached once outside —
+    // caching it at this same early instant can freeze the mobile cap on.
+    function resizeCanvas() {
+      var maxDim = (window.innerWidth <= 768) ? 960 : 4096;
+      var cs = getComputedStyle(__ctArea);
+      // Rounded: fractional padding would never equal the integer canvas size below.
+      var w = Math.round(Math.min(maxDim, __ctArea.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)));
+      var h = Math.round(Math.min(maxDim, __ctArea.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)));
+      if (w <= 0 || h <= 0) return false;
+      // Assigning width/height resets the bitmap even when the value does not
+      // change, and ResizeObserver delivers an initial callback on observe()
+      // that lands after the creative code has drawn. Without this guard a tool
+      // that draws once was wiped blank the moment it was observed.
+      if (canvas.width === w && canvas.height === h) return false;
+      canvas.width = w;
+      canvas.height = h;
+      return true;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+    if (window.ResizeObserver) new ResizeObserver(function() {
+      if (resizeCanvas()) window.dispatchEvent(new Event('resize'));
+    }).observe(__ctArea);
+
+    var controls = (function() {
+      // Escaped, not merely stringified: control values are author-supplied, and a text value
+      // holding a script-closing tag would end this block and render the rest as markup.
+      var _v = {"image":"https://base44.app/api/apps/69cbcd44d3da2a5cef013f5e/files/mp/public/69cbcd44d3da2a5cef013f5e/331f84d67_untitled_Gemini3NanoBananaPro_2026-04-30_20-30-581.jpg","cells":8,"frequency":2.5,"intensity":1.15,"turbulence":0.49,"gap":0,"hover":0.18,"play":true,"__sys_bg":{"mode":"solid","color":"#ffffff","image":null,"fit":"cover"}};
+      var _defaults = JSON.parse(JSON.stringify(_v));
+      var _listeners = {};
+      var _anyListeners = [];
+      var _actionListeners = {};
+      function _notify(key, value) {
+        if (_listeners[key]) _listeners[key].forEach(function(fn) { fn(value); });
+        _anyListeners.forEach(function(fn) { fn(key, value); });
+      }
+      function _hexToRgb(hex) {
+        var h = String(hex || '').replace('#', '');
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        if (h.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(h)) return null;
+        return {
+          r: parseInt(h.slice(0, 2), 16),
+          g: parseInt(h.slice(2, 4), 16),
+          b: parseInt(h.slice(4, 6), 16)
+        };
+      }
+      function _clamp(n, min, max) { return Math.min(max, Math.max(min, n)); }
+      function _hexToRgbaCss(hex, opacity0to100) {
+        var rgb = _hexToRgb(hex);
+        if (!rgb) return 'rgba(0,0,0,1)';
+        var op = opacity0to100 != null && !isNaN(Number(opacity0to100)) ? Number(opacity0to100) : 100;
+        var a = _clamp(op, 0, 100) / 100;
+        return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+      }
+      var api = {
+        get: function(k) { return _v[k]; },
+        getAll: function() { return Object.assign({}, _v); },
+        getDefaults: function() { return JSON.parse(JSON.stringify(_defaults)); },
+        getColorWithAlpha: function(baseKey) { return _hexToRgbaCss(_v[baseKey], _v[baseKey + '_opacity']); },
+        set: function(k, v) { _v[k] = v; _notify(k, v); },
+        setValues: function(values) {
+          if (!values || typeof values !== 'object') return;
+          Object.keys(values).forEach(function(k) {
+            if (!(k in _v)) return;
+            try { _v[k] = JSON.parse(JSON.stringify(values[k])); }
+            catch (e) { _v[k] = values[k]; }
+            _notify(k, _v[k]);
+          });
+        },
+        // Timeline playback: setValues with window.__ctAnimating up for the call, as the editor's
+        // ControlsAPI does, so the embed's echo skips the frames instead of posting each one.
+        setValuesAnimated: function(values) {
+          var hadFlag = window.__ctAnimating;
+          window.__ctAnimating = true;
+          try { api.setValues(values); }
+          finally { if (!hadFlag) window.__ctAnimating = false; }
+        },
+        setDefaults: function(values) {
+          if (!values || typeof values !== 'object') return;
+          Object.keys(values).forEach(function(k) {
+            try { _defaults[k] = JSON.parse(JSON.stringify(values[k])); }
+            catch (e) { _defaults[k] = values[k]; }
+          });
+        },
+        resetAll: function() {
+          Object.keys(_defaults).forEach(function(k) {
+            try { _v[k] = JSON.parse(JSON.stringify(_defaults[k])); }
+            catch (e) { _v[k] = _defaults[k]; }
+            _notify(k, _v[k]);
+          });
+        },
+        triggerAction: function(k) {
+          if (_actionListeners[k]) _actionListeners[k].forEach(function(fn) { fn(); });
+        },
+        onChange: function(k, cb) {
+          if (!_listeners[k]) _listeners[k] = [];
+          _listeners[k].push(cb);
+        },
+        onAny: function(cb) { _anyListeners.push(cb); },
+        onAction: function(k, cb) {
+          if (!_actionListeners[k]) _actionListeners[k] = [];
+          _actionListeners[k].push(cb);
+        }
+      };
+      window.ControlsAPI = api;
+      window.BrikControls = api;
+
+      return api;
+    })();
+
+    
+
+    // Creative Code
+    {
+      const img = new Image();
+img.crossOrigin = 'anonymous';
+let ready = false;
+function load(src) { ready = false; if (!src) return; img.onload = () => { ready = true; }; img.src = src; }
+load(controls.get('image'));
+controls.onChange('image', load);
+
+let cells = [], N = 0, lastShift = 0;
+function build() {
+  N = Math.round(controls.get('cells'));
+  cells = [];
+  for (let i = 0; i < N * N; i++) cells.push({ ox: 0, oy: 0, tx: 0, ty: 0 });
+}
+build();
+controls.onChange('cells', build);
+function shiftSome(frac, kick) {
+  const I = controls.get('intensity');
+  for (const c of cells) {
+    if (Math.random() < frac) {
+      const r = Math.random();
+      const k = Math.floor(Math.random() * 3) + 1;
+      const s = Math.random() < 0.5 ? -1 : 1;
+      // slide along one axis, grid-aligned
+      if (r < 0.5) { c.tx = s * k * I * kick; c.ty = 0; } else { c.ty = s * k * I * kick; c.tx = 0; }
+      if (Math.random() < 0.15) { c.tx = 0; c.ty = 0; }
+    }
+  }
+}
+controls.onAction('reshuffle', () => shiftSome(1, 1));
+
+const mouse = { x: -1e4, y: -1e4, down: false };
+canvas.addEventListener('mousemove', e => { const p = CanvasRuntimeAPI.getMousePos(e); mouse.x = p.x; mouse.y = p.y; });
+canvas.addEventListener('mouseleave', () => { mouse.x = -1e4; mouse.down = false; });
+canvas.addEventListener('mousedown', () => { mouse.down = true; });
+window.addEventListener('mouseup', () => { mouse.down = false; });
+
+let prev = 0;
+function draw(ts) {
+  const t = ts * 0.001, dt = Math.min(0.05, (ts - prev) / 1000 || 0.016); prev = ts;
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  if (ready) {
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const sc = Math.max(W / iw, H / ih);
+    const dw = iw * sc, dh = ih * sc, dx = (W - dw) / 2, dy = (H - dh) / 2;
+    const cw = W / N, ch = H / N;
+    const freq = controls.get('frequency'), I = controls.get('intensity'), T = controls.get('turbulence');
+    const gap = controls.get('gap'), R = controls.get('hover') * Math.min(W, H);
+    if (controls.get('play') !== false && t - lastShift > 1 / freq) { lastShift = t; shiftSome(0.12, 1); }
+    const ease = 1 - Math.exp(-dt * 9);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const c = cells[j * N + i];
+      const cx = (i + 0.5) * cw, cy = (j + 0.5) * ch;
+      const d = Math.hypot(mouse.x - cx, mouse.y - cy);
+      if (R > 0 && d < R && Math.random() < (mouse.down ? 0.5 : 0.08)) {
+        const a = Math.random() * 6.283, m = (mouse.down ? 3 : 1.5) * I;
+        c.tx = Math.round(Math.cos(a) * m * 2) / 2; c.ty = Math.round(Math.sin(a) * m * 2) / 2;
+      }
+      c.ox += (c.tx - c.ox) * ease; c.oy += (c.ty - c.oy) * ease;
+      // relax targets slowly back
+      if (Math.random() < dt * 0.15 * (1 / Math.max(0.2, freq / 2))) { c.tx = 0; c.ty = 0; }
+      const jx = Math.sin(t * 3 + i * 1.7 + j * 2.3) * T * 0.35 + Math.sin(t * 7.1 + j * 5.1) * T * 0.15;
+      const jy = Math.cos(t * 2.6 + j * 1.9 + i * 2.1) * T * 0.35 + Math.cos(t * 6.3 + i * 4.3) * T * 0.15;
+      const ox = (c.ox + jx) * cw, oy = (c.oy + jy) * ch;
+      let sx = (cx - cw / 2 + ox - dx) / sc, sy = (cy - ch / 2 + oy - dy) / sc;
+      let sw = cw / sc, sh = ch / sc;
+      sx = Math.max(0, Math.min(iw - sw, sx)); sy = Math.max(0, Math.min(ih - sh, sy));
+      ctx.drawImage(img, sx, sy, sw, sh, i * cw + gap / 2, j * ch + gap / 2, cw - gap, ch - gap);
+    }
+  } else {
+    ctx.fillStyle = '#999'; ctx.font = '20px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Loading image…', W / 2, H / 2);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+    }
+
+    // System Background Wiring
+    // Kept in sync, not just applied at boot: the timeline player drives __sys_bg through set().
+    if (typeof CanvasRuntimeAPI !== 'undefined') {
+      var __sysBgVal = controls.get('__sys_bg');
+      if (__sysBgVal) CanvasRuntimeAPI.setBackground(__sysBgVal);
+      controls.onChange('__sys_bg', function(v) {
+        CanvasRuntimeAPI.setBackground(v);
+      });
+    }
+  </script>
+</body>
+</html>
